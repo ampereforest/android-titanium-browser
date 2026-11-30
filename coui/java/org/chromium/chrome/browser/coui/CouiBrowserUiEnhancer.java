@@ -2808,7 +2808,24 @@ public final class CouiBrowserUiEnhancer {
 
     private static final float SUGGEST_CORNER_DP = 24f;
     private static final float SUGGEST_SIDE_INSET_DP = 12f;
-    private static final float SUGGEST_TOP_INSET_DP = 8f;
+    private static final float SUGGEST_ROW_INSET_DP = 4f;
+
+    /**
+     * Bottom edge of the card: the same inset inside the last row as the top edge has inside the first.
+     * The list keeps extra space under its rows, which would otherwise make the card look off-centre.
+     */
+    static int suggestionsCardBottom(View list) {
+        int rowsBottom = 0;
+        if (list instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) list;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View row = g.getChildAt(i);
+                if (row.getVisibility() == View.VISIBLE) rowsBottom = Math.max(rowsBottom, row.getBottom());
+            }
+        }
+        if (rowsBottom <= 0) rowsBottom = list.getHeight();
+        return Math.min(rowsBottom, list.getHeight()) - dp(list.getContext(), SUGGEST_ROW_INSET_DP);
+    }
     private static final String SUGGEST_STYLED_TAG = "coui_suggest_glass";
     private static java.lang.ref.WeakReference<ViewGroup> sSuggestRef;
     private static long sSuggestScanMs = 0L;
@@ -2888,7 +2905,7 @@ public final class CouiBrowserUiEnhancer {
             if (bg instanceof CouiSuggestionsCardDrawable) {
                 ((CouiSuggestionsCardDrawable) bg).setDark(isDark);
             } else {
-                list.setBackground(new CouiSuggestionsCardDrawable(activity, isDark));
+                list.setBackground(new CouiSuggestionsCardDrawable(list, isDark));
             }
             if (!SUGGEST_STYLED_TAG.equals(list.getTag())) {
                 list.setTag(SUGGEST_STYLED_TAG);
@@ -2897,8 +2914,8 @@ public final class CouiBrowserUiEnhancer {
                     @Override
                     public void getOutline(View view, Outline outline) {
                         int side = dp(view.getContext(), SUGGEST_SIDE_INSET_DP);
-                        outline.setRoundRect(side, dp(view.getContext(), SUGGEST_TOP_INSET_DP),
-                                view.getWidth() - side, view.getHeight(), radius);
+                        outline.setRoundRect(side, dp(view.getContext(), SUGGEST_ROW_INSET_DP),
+                                view.getWidth() - side, suggestionsCardBottom(view), radius);
                     }
                 });
                 list.setClipToOutline(true);
@@ -2921,6 +2938,7 @@ public final class CouiBrowserUiEnhancer {
                     parent.setBackground(new ColorDrawable(canvasColor));
                 }
             }
+            list.invalidateOutline(); // the rows can change without the list changing size
             for (int i = 0; i < list.getChildCount(); i++) {
                 View row = list.getChildAt(i);
                 Drawable rb = row.getBackground();
@@ -2939,12 +2957,14 @@ public final class CouiBrowserUiEnhancer {
     /** ColorOS 17 style card behind the omnibox suggestions: soft shading and a light-catching edge. */
     static final class CouiSuggestionsCardDrawable extends Drawable {
         private final Context ctx;
+        private final View list;
         private boolean isDark;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rf = new RectF();
 
-        CouiSuggestionsCardDrawable(Context ctx, boolean isDark) {
-            this.ctx = ctx;
+        CouiSuggestionsCardDrawable(View list, boolean isDark) {
+            this.list = list;
+            this.ctx = list.getContext();
             this.isDark = isDark;
         }
 
@@ -2960,7 +2980,8 @@ public final class CouiBrowserUiEnhancer {
             Rect b = getBounds();
             float side = dpF(ctx, SUGGEST_SIDE_INSET_DP);
             float r = dpF(ctx, SUGGEST_CORNER_DP);
-            rf.set(b.left + side, b.top + dpF(ctx, SUGGEST_TOP_INSET_DP), b.right - side, b.bottom);
+            rf.set(b.left + side, b.top + dpF(ctx, SUGGEST_ROW_INSET_DP), b.right - side,
+                    b.top + suggestionsCardBottom(list));
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(0xFFFFFFFF);
             paint.setShader(new LinearGradient(0f, rf.top, 0f, rf.bottom,
