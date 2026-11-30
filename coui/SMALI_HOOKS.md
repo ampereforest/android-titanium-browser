@@ -75,7 +75,7 @@ against (`chromium-ChromePublic.apk-default-807807974`). Re-derive them for any 
 | `Lhki.f(Lda6, Lt86, View)` (`WideDisplayPadding` lifecycle callback) | clear stock divider (`Lg4c.N1(null)`) and immediately `return-void` | Eliminates Chromium's dynamic `WideDisplayPadding` (`0x7f080ba2 = 16dp`) container/item-decoration padding (`Lgki`/`Lfki`/`Lbva`/`Lcki`) across every sub-settings fragment so all Settings lists stay 0px-padded horizontally and every card uses static fixed `16dp` margins from frame 1 (zero horizontal snap/resize during slide-in and zero double-inset on Accessibility `ContainedLinearLayout` cards). |
 | `Lcom/google/android/material/slider/Slider.onDraw(Canvas)` | after `super.onDraw(canvas)`: early-return when `CouiBrowserUiEnhancer.drawCouiMaterialSlider(this, canvas)` returns `true` | Replaces Chromium's thin Material3 bar-thumb slider in Accessibility (`Default zoom` & `Text size contrast`) with the authentic ColorOS 17 `18dp` thick capsule slider (`#E5E6EA`/`#2C2C2E` track, `#007AFF`/`#1A8CFF` continuous active fill enclosing the `#FFFFFF` `13.6dp` circular thumb with subtle shadow, touch-aligned via `Slider.a0` & `Slider.S0`, plus ROM haptic `308`). |
 
-## Round 19 — header/nav follow Chromium's controls offset, glowy search results
+## Round 19 — header/nav follow Chromium's controls offset, ColorOS search results card
 
 No new smali hooks: this round only changes `CouiBrowserUiEnhancer.java` and reuses the Round 12/15 hooks.
 
@@ -85,9 +85,9 @@ No new smali hooks: this round only changes `CouiBrowserUiEnhancer.java` and reu
 | `GestureListenerManagerImpl` scroll / touch hooks | still called, but ignored while `SYNC_BARS_WITH_CHROMIUM` is on | Avoids two systems fighting over the same views. |
 
 Search results: the suggestions RecyclerView is found structurally (`resolveSuggestionsDropdown`) because its resource id is not
-known for this build. It gets `CouiSuggestionsGlassDrawable` (24dp frosted sheet, blue/violet glow, layered rim), a rounded outline
-clip, transparent row backgrounds, and a new `SLOT_SUGGESTIONS` SurfaceControl blur layer behind it. If you know its id for your build,
-pass it to `resolveSuggestionsDropdown` instead of the scan.
+known for this build. It gets `CouiSuggestionsCardDrawable` (flat `#1C1C1E` / `#FFFFFF` card, 20dp corners, 12dp side margins),
+a matching outline clip and transparent row backgrounds. If you know its id for your build, pass it to
+`resolveSuggestionsDropdown` instead of the scan.
 
 ## Runtime notes (Java side)
 

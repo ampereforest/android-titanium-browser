@@ -2803,10 +2803,12 @@ public final class CouiBrowserUiEnhancer {
     }
 
     // =========================================================================
-    // Round 19: glowy ColorOS 17 omnibox search results (suggestions dropdown)
+    // Round 19: ColorOS 17 omnibox search results card (suggestions dropdown)
     // =========================================================================
 
-    private static final float SUGGEST_CORNER_DP = 24f;
+    private static final float SUGGEST_CORNER_DP = 20f;
+    private static final float SUGGEST_SIDE_INSET_DP = 12f;
+    private static final float SUGGEST_TOP_INSET_DP = 8f;
     private static final String SUGGEST_STYLED_TAG = "coui_suggest_glass";
     private static java.lang.ref.WeakReference<ViewGroup> sSuggestRef;
     private static long sSuggestScanMs = 0L;
@@ -2875,19 +2877,18 @@ public final class CouiBrowserUiEnhancer {
     }
 
     /**
-     * Restyles the suggestions list as a floating frosted ColorOS 17 sheet with a soft accent glow:
-     * rounded 24dp glass fill (real SurfaceControl blur sits behind it, see SLOT_SUGGESTIONS), top-lit
-     * blue/violet ambient glow and a layered specular rim. Row backgrounds are made transparent (ripples
-     * are kept for press feedback) so the glass shows through every row.
+     * Restyles the suggestions list as a flat ColorOS 17 card: neutral surface (#1C1C1E dark /
+     * #FFFFFF light), 20dp corners, 12dp side margins, no glow, rim or blur. Row backgrounds are made
+     * transparent (ripples are kept for press feedback).
      */
-    static void styleOmniboxSuggestions(Activity activity, ViewGroup list, boolean isDark, boolean realBlur) {
+    static void styleOmniboxSuggestions(Activity activity, ViewGroup list, boolean isDark) {
         if (activity == null || list == null) return;
         try {
             Drawable bg = list.getBackground();
-            if (bg instanceof CouiSuggestionsGlassDrawable) {
-                ((CouiSuggestionsGlassDrawable) bg).updateState(isDark, realBlur);
+            if (bg instanceof CouiSuggestionsCardDrawable) {
+                ((CouiSuggestionsCardDrawable) bg).setDark(isDark);
             } else {
-                list.setBackground(new CouiSuggestionsGlassDrawable(activity, isDark, realBlur));
+                list.setBackground(new CouiSuggestionsCardDrawable(activity, isDark));
             }
             if (!SUGGEST_STYLED_TAG.equals(list.getTag())) {
                 list.setTag(SUGGEST_STYLED_TAG);
@@ -2895,20 +2896,25 @@ public final class CouiBrowserUiEnhancer {
                 list.setOutlineProvider(new ViewOutlineProvider() {
                     @Override
                     public void getOutline(View view, Outline outline) {
-                        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+                        int side = dp(view.getContext(), SUGGEST_SIDE_INSET_DP);
+                        outline.setRoundRect(side, dp(view.getContext(), SUGGEST_TOP_INSET_DP),
+                                view.getWidth() - side, view.getHeight(), radius);
                     }
                 });
                 list.setClipToOutline(true);
                 list.setElevation(0f);
                 list.setOverScrollMode(View.OVER_SCROLL_NEVER);
             }
-            // Container that only wraps the list (Chromium paints an opaque surface there) must not hide the glass.
+            // A container that only wraps the list takes the ColorOS canvas colour around the card.
             ViewParent pp = list.getParent();
             if (pp instanceof ViewGroup && pp != activity.findViewById(android.R.id.content)) {
                 ViewGroup parent = (ViewGroup) pp;
                 if (parent.getId() != ID_CONTROL_CONTAINER && parent.getHeight() <= list.getHeight() + dp(activity, 8)
                         && parent.getBackground() instanceof ColorDrawable) {
-                    parent.setBackground(null);
+                    int canvasColor = isDark ? 0xFF000000 : 0xFFF0F1F3;
+                    if (((ColorDrawable) parent.getBackground()).getColor() != canvasColor) {
+                        parent.setBackground(new ColorDrawable(canvasColor));
+                    }
                 }
             }
             for (int i = 0; i < list.getChildCount(); i++) {
@@ -2926,38 +2932,21 @@ public final class CouiBrowserUiEnhancer {
         }
     }
 
-    /**
-     * Frosted glass sheet for the omnibox suggestions: translucent fill, blue + violet ambient glow blooming
-     * from the top edge (under the address pill), and a three-layer gradient rim (wide faint halo, mid glow,
-     * thin bright specular line). Shaders are cached per size, no per-frame allocation.
-     */
-    static final class CouiSuggestionsGlassDrawable extends Drawable {
+    /** Flat ColorOS 17 card behind the omnibox suggestions. */
+    static final class CouiSuggestionsCardDrawable extends Drawable {
         private final Context ctx;
         private boolean isDark;
-        private boolean realBlur;
-        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint glowBluePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint glowVioletPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rf = new RectF();
-        private final Path clip = new Path();
-        private static final float[] RIM_WIDTHS_DP = {5f, 2.4f, 0.9f}; // halo, glow, specular line
-        private int cachedW = -1, cachedH = -1;
-        private boolean cachedDark = false;
-        private LinearGradient rimShader;
 
-        CouiSuggestionsGlassDrawable(Context ctx, boolean isDark, boolean realBlur) {
+        CouiSuggestionsCardDrawable(Context ctx, boolean isDark) {
             this.ctx = ctx;
             this.isDark = isDark;
-            this.realBlur = realBlur;
-            rimPaint.setStyle(Paint.Style.STROKE);
         }
 
-        void updateState(boolean dark, boolean blur) {
-            if (this.isDark != dark || this.realBlur != blur) {
-                this.isDark = dark;
-                this.realBlur = blur;
+        void setDark(boolean dark) {
+            if (isDark != dark) {
+                isDark = dark;
                 invalidateSelf();
             }
         }
@@ -2965,65 +2954,11 @@ public final class CouiBrowserUiEnhancer {
         @Override
         public void draw(Canvas canvas) {
             Rect b = getBounds();
-            int w = b.width();
-            int h = b.height();
-            if (w <= 0 || h <= 0) return;
-            final float r = dpF(ctx, SUGGEST_CORNER_DP);
-            rf.set(b.left, b.top, b.right, b.bottom);
-
-            if (realBlur) {
-                fillPaint.setColor(isDark ? 0xB8121216 : 0xC8FFFFFF);
-            } else {
-                fillPaint.setColor(isDark ? 0xF2161619 : 0xF7F8F9FC);
-            }
-            canvas.drawRoundRect(rf, r, r, fillPaint);
-
-            if (w != cachedW || h != cachedH || isDark != cachedDark) {
-                cachedW = w;
-                cachedH = h;
-                cachedDark = isDark;
-                float glowR = Math.max(w * 0.95f, dpF(ctx, 220f));
-                glowBluePaint.setShader(new RadialGradient(
-                        b.left + w * 0.14f, b.top, glowR,
-                        new int[]{isDark ? 0x520080FF : 0x330080FF, 0x00FFFFFF},
-                        null, Shader.TileMode.CLAMP));
-                glowVioletPaint.setShader(new RadialGradient(
-                        b.left + w * 0.92f, b.top + dpF(ctx, 24f), glowR * 0.78f,
-                        new int[]{isDark ? 0x4A8E5CFF : 0x2E8E5CFF, 0x00FFFFFF},
-                        null, Shader.TileMode.CLAMP));
-                sheenPaint.setShader(new LinearGradient(
-                        0f, b.top, 0f, b.top + Math.min(h, dpF(ctx, 120f)),
-                        isDark ? new int[]{0x18FFFFFF, 0x00FFFFFF} : new int[]{0x40FFFFFF, 0x00FFFFFF},
-                        null, Shader.TileMode.CLAMP));
-                // Diagonal rim: bright top-left, soft blue mid, quiet violet bottom-right
-                rimShader = new LinearGradient(
-                        b.left, b.top, b.right, b.top + Math.min(h, w),
-                        isDark
-                                ? new int[]{0xCCBFE0FF, 0x665AA9FF, 0x1AFFFFFF, 0x668E7CFF}
-                                : new int[]{0xFFFFFFFF, 0x8CA8D4FF, 0x66FFFFFF, 0xB3C9B8FF},
-                        new float[]{0f, 0.38f, 0.7f, 1f},
-                        Shader.TileMode.CLAMP);
-            }
-
-            int save = canvas.save();
-            clip.rewind();
-            clip.addRoundRect(rf, r, r, Path.Direction.CW);
-            canvas.clipPath(clip);
-            canvas.drawRect(rf, glowBluePaint);
-            canvas.drawRect(rf, glowVioletPaint);
-            canvas.drawRect(rf, sheenPaint);
-            canvas.restoreToCount(save);
-
-            // Layered rim: halo -> glow -> specular line (drawn inward so it never gets clipped by the outline)
-            rimPaint.setShader(rimShader);
-            for (int i = 0; i < RIM_WIDTHS_DP.length; i++) {
-                float sw = dpF(ctx, RIM_WIDTHS_DP[i]);
-                rimPaint.setStrokeWidth(sw);
-                rimPaint.setAlpha(i == 0 ? (isDark ? 26 : 34) : (i == 1 ? (isDark ? 70 : 90) : 255));
-                float inset = sw * 0.5f;
-                canvas.drawRoundRect(rf.left + inset, rf.top + inset, rf.right - inset, rf.bottom - inset,
-                        Math.max(0f, r - inset), Math.max(0f, r - inset), rimPaint);
-            }
+            float side = dpF(ctx, SUGGEST_SIDE_INSET_DP);
+            float r = dpF(ctx, SUGGEST_CORNER_DP);
+            rf.set(b.left + side, b.top + dpF(ctx, SUGGEST_TOP_INSET_DP), b.right - side, b.bottom);
+            paint.setColor(isDark ? 0xFF1C1C1E : 0xFFFFFFFF);
+            canvas.drawRoundRect(rf, r, r, paint);
         }
 
         @Override public void setAlpha(int alpha) {}
@@ -6778,9 +6713,7 @@ public final class CouiBrowserUiEnhancer {
         static final int SLOT_RIGHT = 2;
         static final int SLOT_FLYOUT = 3;
         static final int SLOT_ADDRESS_BAR = 4;
-        /** Round 19: omnibox search-results (suggestions) sheet. */
-        static final int SLOT_SUGGESTIONS = 5;
-        private static final int SLOT_COUNT = 6;
+        private static final int SLOT_COUNT = 5;
 
         private static final Method M_SET_EFFECT_LAYER;
         private static final Method M_SET_BLUR_RADIUS;
@@ -7908,6 +7841,71 @@ public final class CouiBrowserUiEnhancer {
             return false;
         }
 
+        // TEMPORARY: logs Chromium's page sizing state to find the bottom band (logcat tag CouiDiag).
+        private String lastDiag = "";
+
+        private static Object diagField(Object o, String name) {
+            if (o == null) return null;
+            try {
+                Field f = o.getClass().getDeclaredField(name);
+                f.setAccessible(true);
+                return f.get(o);
+            } catch (Throwable t) {
+                return "?";
+            }
+        }
+
+        private static View diagFind(View v, String suffix) {
+            if (v.getClass().getName().endsWith(suffix)) return v;
+            if (v instanceof ViewGroup) {
+                ViewGroup g = (ViewGroup) v;
+                for (int i = 0; i < g.getChildCount(); i++) {
+                    View r = diagFind(g.getChildAt(i), suffix);
+                    if (r != null) return r;
+                }
+            }
+            return null;
+        }
+
+        private static String diagSize(View v) {
+            if (v == null) return "null";
+            int[] at = new int[2];
+            v.getLocationInWindow(at);
+            return v.getWidth() + "x" + v.getHeight() + "@" + at[1];
+        }
+
+        private void logDiag(View decor) {
+            try {
+                View holder = diagFind(decor, ".CompositorViewHolder");
+                StringBuilder sb = new StringBuilder("decor=" + diagSize(decor) + " holder=" + diagSize(holder));
+                Object mgr = diagField(holder, "E");
+                for (String n : new String[]{"y", "z", "A", "B", "E", "F", "G", "H", "I"}) {
+                    sb.append(" m.").append(n).append('=').append(diagField(mgr, n));
+                }
+                for (String n : new String[]{"U", "V", "a0", "k0", "d0", "g0", "h0", "i0", "S"}) {
+                    sb.append(" h.").append(n).append('=').append(diagField(holder, n));
+                }
+                Object insets = diagField(holder, "b0");
+                if (insets != null) {
+                    Method get = insets.getClass().getMethod("b");
+                    Object value = get.invoke(insets);
+                    sb.append(" inset.a=").append(diagField(value, "a")).append(" inset.b=").append(diagField(value, "b"));
+                }
+                if (holder != null) {
+                    Method contentView = holder.getClass().getMethod("e");
+                    sb.append(" content=").append(diagSize((View) contentView.invoke(holder)));
+                    sb.append(" compositor=").append(diagSize(diagFind(holder, ".CompositorView")));
+                }
+                String out = sb.toString();
+                if (!out.equals(lastDiag)) {
+                    lastDiag = out;
+                    Log.i("CouiDiag", out);
+                }
+            } catch (Throwable t) {
+                Log.w("CouiDiag", "failed", t);
+            }
+        }
+
         /** Called on every Chromium BrowserControlsManager.notifyControlOffsetChanged() scroll frame. */
         void onChromiumControlsOffset(View controlContainer, int rawTopOffsetPx) {
             cachedControlContainer = controlContainer;
@@ -8288,16 +8286,14 @@ public final class CouiBrowserUiEnhancer {
                     long syncInterval = (urlFocused || isInViewBackdropMode()) ? 120L : 500L;
                     if (stateChanged || (now - lastToolbarSyncMs >= syncInterval)) {
                         lastToolbarSyncMs = now;
+                        logDiag(decor);
                         hideTopToolbarButtons(decor);
                         styleTopAddressBarGlass(activity, decor, isDark, blurController.isBlurActive());
 
-                        // Round 19: glowy frosted search results. The blur slot follows the list (and is
-                        // released when it goes away: a null view hides the effect layer).
+                        // Round 19: ColorOS 17 search results card.
                         ViewGroup suggestions = urlFocused ? resolveSuggestionsDropdown(decor) : null;
-                        blurController.setSlot(SurfaceViewBlurController.SLOT_SUGGESTIONS, suggestions,
-                                SUGGEST_CORNER_DP, 18);
                         if (suggestions != null) {
-                            styleOmniboxSuggestions(activity, suggestions, isDark, blurController.isBlurActive());
+                            styleOmniboxSuggestions(activity, suggestions, isDark);
                         }
                     }
 
