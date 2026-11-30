@@ -2802,6 +2802,211 @@ public final class CouiBrowserUiEnhancer {
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
+    // =========================================================================
+    // Round 19: ColorOS 17 omnibox search results card (suggestions dropdown)
+    // =========================================================================
+
+    private static final float SUGGEST_CORNER_DP = 24f;
+    private static final float SUGGEST_SIDE_INSET_DP = 12f;
+    private static final float SUGGEST_ROW_INSET_DP = 4f;
+
+    /**
+     * Bottom edge of the card: the same inset inside the last row as the top edge has inside the first.
+     * The list keeps extra space under its rows, which would otherwise make the card look off-centre.
+     */
+    static int suggestionsCardBottom(View list) {
+        int rowsBottom = 0;
+        if (list instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) list;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View row = g.getChildAt(i);
+                if (row.getVisibility() == View.VISIBLE) rowsBottom = Math.max(rowsBottom, row.getBottom());
+            }
+        }
+        if (rowsBottom <= 0) rowsBottom = list.getHeight();
+        return Math.min(rowsBottom, list.getHeight()) - dp(list.getContext(), SUGGEST_ROW_INSET_DP);
+    }
+    private static final String SUGGEST_STYLED_TAG = "coui_suggest_glass";
+    private static java.lang.ref.WeakReference<ViewGroup> sSuggestRef;
+    private static long sSuggestScanMs = 0L;
+
+    private static boolean isRecyclerViewLike(View v) {
+        for (Class<?> c = v.getClass(); c != null && c != View.class; c = c.getSuperclass()) {
+            if (c.getName().contains("RecyclerView")) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Finds Chromium's omnibox suggestions list. Resource IDs for it are not known (they are stripped per
+     * build), so it is located structurally: the visible, near full-width RecyclerView that sits below the
+     * header while the URL bar has focus. Tab Switcher, NTP, the nav bar and the flyout are skipped.
+     * Result is cached; rescans are throttled so this is cheap to call every sync pass.
+     */
+    static ViewGroup resolveSuggestionsDropdown(View decor) {
+        if (decor == null) return null;
+        ViewGroup cur = sSuggestRef != null ? sSuggestRef.get() : null;
+        if (cur != null && cur.isAttachedToWindow() && cur.isShown() && cur.getHeight() > 0) return cur;
+        long now = SystemClock.uptimeMillis();
+        if (now - sSuggestScanMs < 250L) return null;
+        sSuggestScanMs = now;
+        int[] best = new int[]{Integer.MIN_VALUE};
+        ViewGroup[] found = new ViewGroup[1];
+        int[] cc = new int[2];
+        int ccBottom = 0;
+        View header = decor.findViewById(ID_CONTROL_CONTAINER);
+        if (header != null && header.getHeight() > 0) {
+            header.getLocationOnScreen(cc);
+            ccBottom = cc[1] + header.getHeight();
+        }
+        scanForSuggestions(decor, decor.getWidth(), ccBottom, 0, best, found);
+        sSuggestRef = found[0] != null ? new java.lang.ref.WeakReference<ViewGroup>(found[0]) : null;
+        return found[0];
+    }
+
+    private static void scanForSuggestions(View v, int decorW, int ccBottom, int depth, int[] best, ViewGroup[] found) {
+        if (v == null || depth > 16 || v.getVisibility() != View.VISIBLE) return;
+        int id = v.getId();
+        if (id == ID_TAB_SWITCHER_HOLDER || id == ID_NTP_CONTENT || id == ID_CONTROL_CONTAINER
+                || NAV_TAG.equals(v.getTag()) || FLYOUT_TAG.equals(v.getTag())) {
+            return;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            if (isRecyclerViewLike(g) && g.isShown() && g.getHeight() >= dpF(g.getContext(), 80f)
+                    && g.getWidth() >= decorW * 0.6f) {
+                int[] loc = new int[2];
+                g.getLocationOnScreen(loc);
+                if (loc[1] >= ccBottom - dp(g.getContext(), 12)) {
+                    String n = g.getClass().getName();
+                    int score = g.getHeight() + ((n.contains("Omnibox") || n.contains("Dropdown")) ? 100000 : 0);
+                    if (score > best[0]) {
+                        best[0] = score;
+                        found[0] = g;
+                    }
+                }
+                return; // never descend into a list's rows
+            }
+            for (int i = 0; i < g.getChildCount(); i++) {
+                scanForSuggestions(g.getChildAt(i), decorW, ccBottom, depth + 1, best, found);
+            }
+        }
+    }
+
+    /**
+     * Restyles the suggestions list as a flat ColorOS 17 card: neutral surface (shaded dark grey /
+     * white), 24dp corners, 12dp side margins, no glow, rim or blur. Row backgrounds are made
+     * transparent (ripples are kept for press feedback).
+     */
+    static void styleOmniboxSuggestions(Activity activity, ViewGroup list, boolean isDark) {
+        if (activity == null || list == null) return;
+        try {
+            Drawable bg = list.getBackground();
+            if (bg instanceof CouiSuggestionsCardDrawable) {
+                ((CouiSuggestionsCardDrawable) bg).setDark(isDark);
+            } else {
+                list.setBackground(new CouiSuggestionsCardDrawable(list, isDark));
+            }
+            if (!SUGGEST_STYLED_TAG.equals(list.getTag())) {
+                list.setTag(SUGGEST_STYLED_TAG);
+                final float radius = dpF(activity, SUGGEST_CORNER_DP);
+                list.setOutlineProvider(new ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View view, Outline outline) {
+                        int side = dp(view.getContext(), SUGGEST_SIDE_INSET_DP);
+                        outline.setRoundRect(side, dp(view.getContext(), SUGGEST_ROW_INSET_DP),
+                                view.getWidth() - side, suggestionsCardBottom(view), radius);
+                    }
+                });
+                list.setClipToOutline(true);
+                list.setElevation(0f);
+                list.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            }
+            // Containers around the list take the keyboard-tone canvas, replacing Chromium's grey-blue.
+            int canvasColor = isDark ? 0xFF161616 : 0xFFECEDF0;
+            int[] at = new int[2];
+            list.getLocationOnScreen(at);
+            int listTop = at[1];
+            View content = activity.findViewById(android.R.id.content);
+            for (ViewParent pp = list.getParent(); pp instanceof ViewGroup && pp != content; pp = pp.getParent()) {
+                ViewGroup parent = (ViewGroup) pp;
+                parent.getLocationOnScreen(at);
+                // stop at containers that reach up behind the header
+                if (parent.getId() == ID_CONTROL_CONTAINER || at[1] < listTop - dp(activity, 24)) break;
+                Drawable pb = parent.getBackground();
+                if (pb != null && !(pb instanceof ColorDrawable && ((ColorDrawable) pb).getColor() == canvasColor)) {
+                    parent.setBackground(new ColorDrawable(canvasColor));
+                }
+            }
+            list.invalidateOutline(); // the rows can change without the list changing size
+            for (int i = 0; i < list.getChildCount(); i++) {
+                View row = list.getChildAt(i);
+                Drawable rb = row.getBackground();
+                if (rb != null && !(rb instanceof RippleDrawable)) {
+                    row.setBackground(null);
+                }
+                if (row instanceof ViewGroup) {
+                    stripOpaqueChildBackgrounds((ViewGroup) row);
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "styleOmniboxSuggestions err", t);
+        }
+    }
+
+    /** ColorOS 17 style card behind the omnibox suggestions: soft shading and a light-catching edge. */
+    static final class CouiSuggestionsCardDrawable extends Drawable {
+        private final Context ctx;
+        private final View list;
+        private boolean isDark;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rf = new RectF();
+
+        CouiSuggestionsCardDrawable(View list, boolean isDark) {
+            this.list = list;
+            this.ctx = list.getContext();
+            this.isDark = isDark;
+        }
+
+        void setDark(boolean dark) {
+            if (isDark != dark) {
+                isDark = dark;
+                invalidateSelf();
+            }
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            float side = dpF(ctx, SUGGEST_SIDE_INSET_DP);
+            float r = dpF(ctx, SUGGEST_CORNER_DP);
+            rf.set(b.left + side, b.top + dpF(ctx, SUGGEST_ROW_INSET_DP), b.right - side,
+                    b.top + suggestionsCardBottom(list));
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xFFFFFFFF);
+            paint.setShader(new LinearGradient(0f, rf.top, 0f, rf.bottom,
+                    isDark ? 0xFF2C2C2C : 0xFFFFFFFF, isDark ? 0xFF242424 : 0xFFFAFAFB,
+                    Shader.TileMode.CLAMP));
+            canvas.drawRoundRect(rf, r, r, paint);
+
+            // Neutral edge, brightest at the top-left and bottom-right like the system's glass tiles
+            float stroke = dpF(ctx, 1f);
+            rf.inset(stroke / 2f, stroke / 2f);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(stroke);
+            paint.setShader(new LinearGradient(rf.left, rf.top, rf.right, rf.bottom,
+                    isDark ? new int[]{0x52FFFFFF, 0x0DFFFFFF, 0x0DFFFFFF, 0x2EFFFFFF}
+                            : new int[]{0x0F000000, 0x0A000000, 0x0A000000, 0x14000000},
+                    new float[]{0f, 0.3f, 0.7f, 1f}, Shader.TileMode.CLAMP));
+            canvas.drawRoundRect(rf, r - stroke / 2f, r - stroke / 2f, paint);
+            paint.setShader(null);
+        }
+
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(ColorFilter colorFilter) {}
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
     /**
      * Official Microsoft Fluent UI 24dp search magnifying glass (fluent:search-24-regular)
      * rendered cleanly centered at 19.5dp optical size inside the 40dp address pill.
@@ -7398,7 +7603,18 @@ public final class CouiBrowserUiEnhancer {
         private static final float UP_JITTER_DEADZONE_DP = 12f;
         private static final float REVEAL_SCROLL_THRESHOLD_DP = 28f;
 
+        /**
+         * Round 19: the header + bottom nav now follow Chromium's REAL top-controls offset 1:1 instead of
+         * running their own threshold-triggered animation. The independent animation slid the header away
+         * after ~26dp of scroll while Chromium still reserved the full controls height for the page, which
+         * left an empty band (that passed touches to the web content) where the header used to be; once
+         * Chromium finished hiding its controls the band reappeared at the bottom of the screen.
+         * Set to false to restore the old Echo-Music threshold behaviour.
+         */
+        private static final boolean SYNC_BARS_WITH_CHROMIUM = true;
+
         private boolean barsHiddenByScroll = false;
+        private boolean barsAnimTargetHide = false;
         private int lastRawControlsOffset = 0;
         private float controlsAccumDownPx = 0f;
         private float controlsAccumUpPx = 0f;
@@ -7452,6 +7668,7 @@ public final class CouiBrowserUiEnhancer {
          * - effDelta < 0 => scrolling UP toward top -> absorb <= 12dp thumb-lift micro-jitter, reveal at >= 28dp.
          */
         void onWebPageScrollChanged(int newScrollYPx, int oldScrollYPx) {
+            if (SYNC_BARS_WITH_CHROMIUM) return; // bars follow Chromium's controls offset instead
             int effY = newScrollYPx - lastRawControlsOffset;
             int effDelta;
             if (lastEffYAtWebUpdate == Integer.MIN_VALUE) {
@@ -7570,7 +7787,7 @@ public final class CouiBrowserUiEnhancer {
                 touchAccumUpPx = 0f;
                 return;
             }
-            if (action != MotionEvent.ACTION_MOVE || touchIgnoreGesture) return;
+            if (action != MotionEvent.ACTION_MOVE || touchIgnoreGesture || SYNC_BARS_WITH_CHROMIUM) return;
 
             float dy = ry - touchLastY;
             touchLastY = ry;
@@ -7686,6 +7903,12 @@ public final class CouiBrowserUiEnhancer {
                 return;
             }
 
+            if (SYNC_BARS_WITH_CHROMIUM) {
+                lastRawControlsOffset = rawTopOffsetPx;
+                syncBarsToChromiumOffset(controlContainer);
+                return;
+            }
+
             int delta = rawTopOffsetPx - lastRawControlsOffset;
             lastRawControlsOffset = rawTopOffsetPx;
 
@@ -7748,13 +7971,51 @@ public final class CouiBrowserUiEnhancer {
             }
         }
 
+        /**
+         * Round 19: positions the header (control_container) and the bottom nav bar straight from Chromium's
+         * live top-controls offset (0 = shown ... -controlsHeight = hidden), so they always move in lockstep
+         * with the page content and never leave a gap. The nav bar slides by the same fraction.
+         */
+        private void syncBarsToChromiumOffset(View cc) {
+            if (cc == null) return;
+            if (barsAutoHideAnim != null && barsAutoHideAnim.isRunning()) {
+                barsAutoHideAnim.cancel();
+            }
+            int headerH = cc.getHeight() > 0 ? cc.getHeight() : dp(activity, 108);
+            float hiddenPx = Math.max(0f, Math.min((float) headerH, (float) -lastRawControlsOffset));
+            boolean fullyHidden = hiddenPx >= headerH - dpF(activity, 6f);
+            float ratio = fullyHidden ? 1f : hiddenPx / headerH;
+            // Fully hidden: park the header just past the top edge so no sliver of glass remains.
+            float topTrans = fullyHidden ? -(headerH + dpF(activity, 2f)) : -hiddenPx;
+            int navH = (getHeight() > 0) ? getHeight() : (dp(activity, 58 + 10) + currentBottomPadPx);
+            float botTrans = ratio * (navH + dpF(activity, 16f));
+
+            barsHiddenByScroll = ratio >= 0.5f;
+            currentTopTransY = topTrans;
+            currentBotTransY = botTrans;
+            if (Math.abs(cc.getTranslationY() - topTrans) > 0.5f) {
+                cc.setTranslationY(topTrans);
+            }
+            if (Math.abs(getTranslationY() - botTrans) > 0.5f) {
+                setTranslationY(botTrans);
+            }
+        }
+
         void setBarsHiddenByScroll(boolean hide) {
             setBarsHiddenByScroll(hide, "direct");
         }
 
         void setBarsHiddenByScroll(boolean hide, String reason) {
-            if (this.barsHiddenByScroll == hide) return;
+            // In synced mode the bars can be PARTLY hidden while barsHiddenByScroll is still false, so a
+            // "show" request must still run whenever either bar is displaced.
+            boolean needsReveal = SYNC_BARS_WITH_CHROMIUM && !hide
+                    && (Math.abs(currentTopTransY) > 0.5f || Math.abs(currentBotTransY) > 0.5f);
+            if (needsReveal && barsAutoHideAnim != null && barsAutoHideAnim.isRunning() && !barsAnimTargetHide) {
+                return; // a reveal animation is already on its way
+            }
+            if (this.barsHiddenByScroll == hide && !needsReveal) return;
             this.barsHiddenByScroll = hide;
+            this.barsAnimTargetHide = hide;
             Log.i(TAG, "autoHide -> " + hide + " (" + reason + ") rawTop=" + lastRawControlsOffset);
             if (hide && flyoutOverlay != null && flyoutOverlay.isOpen()) {
                 flyoutOverlay.dismiss();
@@ -7975,8 +8236,14 @@ public final class CouiBrowserUiEnhancer {
                     blurController.setDarkMode(isDark);
                     blurController.setBlurSuppressed(suppressBlur);
 
-                    if (barsHiddenByScroll && shouldForceShowBars(decor)) {
+                    boolean forceShowNow = shouldForceShowBars(decor);
+                    if ((barsHiddenByScroll || SYNC_BARS_WITH_CHROMIUM) && forceShowNow) {
                         setBarsHiddenByScroll(false);
+                    } else if (SYNC_BARS_WITH_CHROMIUM && cachedControlContainer != null
+                            && !(barsAutoHideAnim != null && barsAutoHideAnim.isRunning())) {
+                        // Safety net: re-derive the position from Chromium's last known offset every frame so
+                        // a missed offset callback (tab switch, force-show ending) can never strand the header.
+                        syncBarsToChromiumOffset(cachedControlContainer);
                     }
                     if (cachedControlContainer != null
                             && Math.abs(cachedControlContainer.getTranslationY() - currentTopTransY) > 0.5f) {
@@ -7997,6 +8264,12 @@ public final class CouiBrowserUiEnhancer {
                         lastToolbarSyncMs = now;
                         hideTopToolbarButtons(decor);
                         styleTopAddressBarGlass(activity, decor, isDark, blurController.isBlurActive());
+
+                        // Round 19: ColorOS 17 search results card.
+                        ViewGroup suggestions = urlFocused ? resolveSuggestionsDropdown(decor) : null;
+                        if (suggestions != null) {
+                            styleOmniboxSuggestions(activity, suggestions, isDark);
+                        }
                     }
 
                     // Drive RenderNode vibrant backdrop blur for BOTH Tab Switcher AND NTP strictly on
