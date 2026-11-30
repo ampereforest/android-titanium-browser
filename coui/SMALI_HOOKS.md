@@ -77,7 +77,11 @@ against (`chromium-ChromePublic.apk-default-807807974`). Re-derive them for any 
 
 ## Round 19 — header/nav follow Chromium's controls offset, ColorOS search results card
 
-No new smali hooks: this round only changes `CouiBrowserUiEnhancer.java` and reuses the Round 12/15 hooks.
+One new smali hook; the rest is in `CouiBrowserUiEnhancer.java` and reuses the Round 12/15 hooks.
+
+| New hook | Patch | Why |
+|---|---|---|
+| `Ltkf.d(IZ)V` (creates the browser-controls Viz offset tags) | immediately before `invoke-direct {v4, v5, v6, v7}, BrowserControlsOffsetTags-><init>`: `const/4 v5, 0x0`, `const/4 v6, 0x0`, `const/4 v7, 0x0` | With tags set, the page left an empty band at the bottom once the header hid, and taps did not line up with what was drawn. Leaving all three tags empty fixed the band on a test device. The likely cause is Viz moving the page a second time. |
 
 | Hook (existing) | New use | Why |
 |---|---|---|
@@ -85,7 +89,7 @@ No new smali hooks: this round only changes `CouiBrowserUiEnhancer.java` and reu
 | `GestureListenerManagerImpl` scroll / touch hooks | still called, but ignored while `SYNC_BARS_WITH_CHROMIUM` is on | Avoids two systems fighting over the same views. |
 
 Search results: the suggestions RecyclerView is found structurally (`resolveSuggestionsDropdown`) because its resource id is not
-known for this build. It gets `CouiSuggestionsCardDrawable` (flat `#2B2B2B` / `#FFFFFF` card, 16dp corners, 12dp side margins),
+known for this build. It gets `CouiSuggestionsCardDrawable` (softly shaded dark / white card with a neutral edge, 24dp corners, 12dp side margins),
 a matching outline clip and transparent row backgrounds. If you know its id for your build, pass it to
 `resolveSuggestionsDropdown` instead of the scan.
 

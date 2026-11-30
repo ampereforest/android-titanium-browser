@@ -2806,7 +2806,7 @@ public final class CouiBrowserUiEnhancer {
     // Round 19: ColorOS 17 omnibox search results card (suggestions dropdown)
     // =========================================================================
 
-    private static final float SUGGEST_CORNER_DP = 16f;
+    private static final float SUGGEST_CORNER_DP = 24f;
     private static final float SUGGEST_SIDE_INSET_DP = 12f;
     private static final float SUGGEST_TOP_INSET_DP = 8f;
     private static final String SUGGEST_STYLED_TAG = "coui_suggest_glass";
@@ -2877,8 +2877,8 @@ public final class CouiBrowserUiEnhancer {
     }
 
     /**
-     * Restyles the suggestions list as a flat ColorOS 17 card: neutral surface (#2B2B2B dark /
-     * #FFFFFF light), 16dp corners, 12dp side margins, no glow, rim or blur. Row backgrounds are made
+     * Restyles the suggestions list as a flat ColorOS 17 card: neutral surface (shaded dark grey /
+     * white), 24dp corners, 12dp side margins, no glow, rim or blur. Row backgrounds are made
      * transparent (ripples are kept for press feedback).
      */
     static void styleOmniboxSuggestions(Activity activity, ViewGroup list, boolean isDark) {
@@ -2936,7 +2936,7 @@ public final class CouiBrowserUiEnhancer {
         }
     }
 
-    /** Keyboard-key style card behind the omnibox suggestions. */
+    /** ColorOS 17 style card behind the omnibox suggestions: soft shading and a light-catching edge. */
     static final class CouiSuggestionsCardDrawable extends Drawable {
         private final Context ctx;
         private boolean isDark;
@@ -2962,17 +2962,23 @@ public final class CouiBrowserUiEnhancer {
             float r = dpF(ctx, SUGGEST_CORNER_DP);
             rf.set(b.left + side, b.top + dpF(ctx, SUGGEST_TOP_INSET_DP), b.right - side, b.bottom);
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(isDark ? 0xFF2B2B2B : 0xFFFFFFFF);
+            paint.setColor(0xFFFFFFFF);
+            paint.setShader(new LinearGradient(0f, rf.top, 0f, rf.bottom,
+                    isDark ? 0xFF2C2C2C : 0xFFFFFFFF, isDark ? 0xFF242424 : 0xFFFAFAFB,
+                    Shader.TileMode.CLAMP));
             canvas.drawRoundRect(rf, r, r, paint);
-            if (isDark) {
-                // the faint edge the keyboard keys have
-                float stroke = dpF(ctx, 0.7f);
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(stroke);
-                paint.setColor(0x14FFFFFF);
-                rf.inset(stroke / 2f, stroke / 2f);
-                canvas.drawRoundRect(rf, r, r, paint);
-            }
+
+            // Neutral edge, brightest at the top-left and bottom-right like the system's glass tiles
+            float stroke = dpF(ctx, 1f);
+            rf.inset(stroke / 2f, stroke / 2f);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(stroke);
+            paint.setShader(new LinearGradient(rf.left, rf.top, rf.right, rf.bottom,
+                    isDark ? new int[]{0x52FFFFFF, 0x0DFFFFFF, 0x0DFFFFFF, 0x2EFFFFFF}
+                            : new int[]{0x0F000000, 0x0A000000, 0x0A000000, 0x14000000},
+                    new float[]{0f, 0.3f, 0.7f, 1f}, Shader.TileMode.CLAMP));
+            canvas.drawRoundRect(rf, r - stroke / 2f, r - stroke / 2f, paint);
+            paint.setShader(null);
         }
 
         @Override public void setAlpha(int alpha) {}
