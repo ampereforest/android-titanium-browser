@@ -85,7 +85,7 @@ No new smali hooks: this round only changes `CouiBrowserUiEnhancer.java` and reu
 | `GestureListenerManagerImpl` scroll / touch hooks | still called, but ignored while `SYNC_BARS_WITH_CHROMIUM` is on | Avoids two systems fighting over the same views. |
 
 Search results: the suggestions RecyclerView is found structurally (`resolveSuggestionsDropdown`) because its resource id is not
-known for this build. It gets `CouiSuggestionsCardDrawable` (flat `#1C1C1E` / `#FFFFFF` card, 20dp corners, 12dp side margins),
+known for this build. It gets `CouiSuggestionsCardDrawable` (flat `#2B2B2B` / `#FFFFFF` card, 16dp corners, 12dp side margins),
 a matching outline clip and transparent row backgrounds. If you know its id for your build, pass it to
 `resolveSuggestionsDropdown` instead of the scan.
 

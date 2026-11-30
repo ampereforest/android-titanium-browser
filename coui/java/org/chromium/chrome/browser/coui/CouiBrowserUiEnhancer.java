@@ -2806,7 +2806,7 @@ public final class CouiBrowserUiEnhancer {
     // Round 19: ColorOS 17 omnibox search results card (suggestions dropdown)
     // =========================================================================
 
-    private static final float SUGGEST_CORNER_DP = 20f;
+    private static final float SUGGEST_CORNER_DP = 16f;
     private static final float SUGGEST_SIDE_INSET_DP = 12f;
     private static final float SUGGEST_TOP_INSET_DP = 8f;
     private static final String SUGGEST_STYLED_TAG = "coui_suggest_glass";
@@ -2877,8 +2877,8 @@ public final class CouiBrowserUiEnhancer {
     }
 
     /**
-     * Restyles the suggestions list as a flat ColorOS 17 card: neutral surface (#1C1C1E dark /
-     * #FFFFFF light), 20dp corners, 12dp side margins, no glow, rim or blur. Row backgrounds are made
+     * Restyles the suggestions list as a flat ColorOS 17 card: neutral surface (#2B2B2B dark /
+     * #FFFFFF light), 16dp corners, 12dp side margins, no glow, rim or blur. Row backgrounds are made
      * transparent (ripples are kept for press feedback).
      */
     static void styleOmniboxSuggestions(Activity activity, ViewGroup list, boolean isDark) {
@@ -2905,16 +2905,20 @@ public final class CouiBrowserUiEnhancer {
                 list.setElevation(0f);
                 list.setOverScrollMode(View.OVER_SCROLL_NEVER);
             }
-            // A container that only wraps the list takes the ColorOS canvas colour around the card.
-            ViewParent pp = list.getParent();
-            if (pp instanceof ViewGroup && pp != activity.findViewById(android.R.id.content)) {
+            // Containers around the list take the keyboard-tone canvas, replacing Chromium's grey-blue.
+            int canvasColor = isDark ? 0xFF161616 : 0xFFECEDF0;
+            int[] at = new int[2];
+            list.getLocationOnScreen(at);
+            int listTop = at[1];
+            View content = activity.findViewById(android.R.id.content);
+            for (ViewParent pp = list.getParent(); pp instanceof ViewGroup && pp != content; pp = pp.getParent()) {
                 ViewGroup parent = (ViewGroup) pp;
-                if (parent.getId() != ID_CONTROL_CONTAINER && parent.getHeight() <= list.getHeight() + dp(activity, 8)
-                        && parent.getBackground() instanceof ColorDrawable) {
-                    int canvasColor = isDark ? 0xFF000000 : 0xFFF0F1F3;
-                    if (((ColorDrawable) parent.getBackground()).getColor() != canvasColor) {
-                        parent.setBackground(new ColorDrawable(canvasColor));
-                    }
+                parent.getLocationOnScreen(at);
+                // stop at containers that reach up behind the header
+                if (parent.getId() == ID_CONTROL_CONTAINER || at[1] < listTop - dp(activity, 24)) break;
+                Drawable pb = parent.getBackground();
+                if (pb != null && !(pb instanceof ColorDrawable && ((ColorDrawable) pb).getColor() == canvasColor)) {
+                    parent.setBackground(new ColorDrawable(canvasColor));
                 }
             }
             for (int i = 0; i < list.getChildCount(); i++) {
@@ -2932,7 +2936,7 @@ public final class CouiBrowserUiEnhancer {
         }
     }
 
-    /** Flat ColorOS 17 card behind the omnibox suggestions. */
+    /** Keyboard-key style card behind the omnibox suggestions. */
     static final class CouiSuggestionsCardDrawable extends Drawable {
         private final Context ctx;
         private boolean isDark;
@@ -2957,8 +2961,18 @@ public final class CouiBrowserUiEnhancer {
             float side = dpF(ctx, SUGGEST_SIDE_INSET_DP);
             float r = dpF(ctx, SUGGEST_CORNER_DP);
             rf.set(b.left + side, b.top + dpF(ctx, SUGGEST_TOP_INSET_DP), b.right - side, b.bottom);
-            paint.setColor(isDark ? 0xFF1C1C1E : 0xFFFFFFFF);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(isDark ? 0xFF2B2B2B : 0xFFFFFFFF);
             canvas.drawRoundRect(rf, r, r, paint);
+            if (isDark) {
+                // the faint edge the keyboard keys have
+                float stroke = dpF(ctx, 0.7f);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(stroke);
+                paint.setColor(0x14FFFFFF);
+                rf.inset(stroke / 2f, stroke / 2f);
+                canvas.drawRoundRect(rf, r, r, paint);
+            }
         }
 
         @Override public void setAlpha(int alpha) {}
