@@ -7841,71 +7841,6 @@ public final class CouiBrowserUiEnhancer {
             return false;
         }
 
-        // TEMPORARY: logs Chromium's page sizing state to find the bottom band (logcat tag CouiDiag).
-        private String lastDiag = "";
-
-        private static Object diagField(Object o, String name) {
-            if (o == null) return null;
-            try {
-                Field f = o.getClass().getDeclaredField(name);
-                f.setAccessible(true);
-                return f.get(o);
-            } catch (Throwable t) {
-                return "?";
-            }
-        }
-
-        private static View diagFind(View v, String suffix) {
-            if (v.getClass().getName().endsWith(suffix)) return v;
-            if (v instanceof ViewGroup) {
-                ViewGroup g = (ViewGroup) v;
-                for (int i = 0; i < g.getChildCount(); i++) {
-                    View r = diagFind(g.getChildAt(i), suffix);
-                    if (r != null) return r;
-                }
-            }
-            return null;
-        }
-
-        private static String diagSize(View v) {
-            if (v == null) return "null";
-            int[] at = new int[2];
-            v.getLocationInWindow(at);
-            return v.getWidth() + "x" + v.getHeight() + "@" + at[1];
-        }
-
-        private void logDiag(View decor) {
-            try {
-                View holder = diagFind(decor, ".CompositorViewHolder");
-                StringBuilder sb = new StringBuilder("decor=" + diagSize(decor) + " holder=" + diagSize(holder));
-                Object mgr = diagField(holder, "E");
-                for (String n : new String[]{"y", "z", "A", "B", "E", "F", "G", "H", "I"}) {
-                    sb.append(" m.").append(n).append('=').append(diagField(mgr, n));
-                }
-                for (String n : new String[]{"U", "V", "a0", "k0", "d0", "g0", "h0", "i0", "S"}) {
-                    sb.append(" h.").append(n).append('=').append(diagField(holder, n));
-                }
-                Object insets = diagField(holder, "b0");
-                if (insets != null) {
-                    Method get = insets.getClass().getMethod("b");
-                    Object value = get.invoke(insets);
-                    sb.append(" inset.a=").append(diagField(value, "a")).append(" inset.b=").append(diagField(value, "b"));
-                }
-                if (holder != null) {
-                    Method contentView = holder.getClass().getMethod("e");
-                    sb.append(" content=").append(diagSize((View) contentView.invoke(holder)));
-                    sb.append(" compositor=").append(diagSize(diagFind(holder, ".CompositorView")));
-                }
-                String out = sb.toString();
-                if (!out.equals(lastDiag)) {
-                    lastDiag = out;
-                    Log.i("CouiDiag", out);
-                }
-            } catch (Throwable t) {
-                Log.w("CouiDiag", "failed", t);
-            }
-        }
-
         /** Called on every Chromium BrowserControlsManager.notifyControlOffsetChanged() scroll frame. */
         void onChromiumControlsOffset(View controlContainer, int rawTopOffsetPx) {
             cachedControlContainer = controlContainer;
@@ -8286,7 +8221,6 @@ public final class CouiBrowserUiEnhancer {
                     long syncInterval = (urlFocused || isInViewBackdropMode()) ? 120L : 500L;
                     if (stateChanged || (now - lastToolbarSyncMs >= syncInterval)) {
                         lastToolbarSyncMs = now;
-                        logDiag(decor);
                         hideTopToolbarButtons(decor);
                         styleTopAddressBarGlass(activity, decor, isDark, blurController.isBlurActive());
 
